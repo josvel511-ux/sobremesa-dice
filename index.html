@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎲 Sobremesa Dice — Multijugador</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+    color: #fff; min-height: 100vh; display: flex;
+    align-items: center; justify-content: center; padding: 16px;
+  }
+  .container {
+    background: rgba(255,255,255,0.08); backdrop-filter: blur(16px);
+    border-radius: 20px; padding: 28px; max-width: 480px; width: 100%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+    border: 1px solid rgba(255,255,255,0.12);
+  }
+  h1 { text-align: center; margin-bottom: 4px; font-size: 24px; }
+  h2 { text-align: center; margin-bottom: 16px; font-size: 20px; }
+  .subtitle { text-align: center; opacity: 0.6; margin-bottom: 20px; font-size: 13px; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+  button {
+    background: linear-gradient(135deg, #e94560, #c62a47);
+    color: #fff; border: none; padding: 13px 20px;
+    border-radius: 12px; font-size: 15px; font-weight: 600;
+    cursor: pointer; width: 100%; margin: 6px 0;
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(233,69,96,0.35); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.secondary { background: linear-gradient(135deg, #533483, #3d2463); }
+  button.green { background: linear-gradient(135deg, #22c55e, #16a34a); }
+  input {
+    width: 100%; padding: 13px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08); color: #fff;
+    font-size: 15px; margin: 6px 0; outline: none;
+  }
+  input:focus { border-color: #e94560; }
+  input::placeholder { color: rgba(255,255,255,0.4); }
+  .room-code {
+    background: rgba(233,69,96,0.15);
+    border: 1px dashed rgba(233,69,96,0.5);
+    padding: 12px; border-radius: 12px; text-align: center;
+    font-size: 26px; font-weight: 800; letter-spacing: 4px;
+    margin: 10px 0; color: #e94560;
+  }
+  .share-row { display: flex; gap: 8px; margin: 8px 0; }
+  .share-row input { flex: 1; font-size: 11px; }
+  .share-row button { width: auto; padding: 12px 16px; margin: 0; }
+  .player {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; background: rgba(255,255,255,0.06);
+    border-radius: 10px; margin: 5px 0;
+    border-left: 4px solid #64748b;
+  }
+  .player.me { border-left-color: #4ade80; }
+  .player-name { font-weight: 600; font-size: 14px; }
+  .player-score { font-size: 17px; font-weight: 700; color: #fbbf24; }
+  .dice { text-align: center; font-size: 48px; margin: 14px 0; min-height: 64px; }
+  .status {
+    text-align: center; padding: 10px;
+    background: rgba(255,255,255,0.05); border-radius: 10px;
+    margin: 8px 0; font-size: 14px;
+  }
+  .msg { text-align: center; color: #fbbf24; margin: 6px 0; min-height: 18px; font-size: 13px; }
+  .divider { text-align: center; opacity: 0.4; margin: 12px 0; font-size: 12px; }
+  .badge {
+    display: inline-block; background: rgba(233,69,96,0.25);
+    color: #e94560; font-size: 11px; padding: 2px 8px;
+    border-radius: 99px; margin-left: 6px; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎲 Sobremesa Dice</h1>
+  <p class="subtitle">Primero en llegar a 50 puntos gana</p>
+
+  <!-- HOME -->
+  <div id="screen-home" class="screen active">
+    <input id="input-name" placeholder="Tu nombre" maxlength="20" value="Jugador">
+    <button id="btn-create">➕ Crear Partida</button>
+    <div class="divider">— o únete con un código —</div>
+    <input id="input-code" placeholder="Código (ej: ABC123)" maxlength="6" style="text-transform:uppercase">
+    <button id="btn-join" class="secondary">🎮 Unirse</button>
+    <div id="home-msg" class="msg"></div>
+  </div>
+
+  <!-- JOIN via link -->
+  <div id="screen-join" class="screen">
+    <h2>Unirse a partida</h2>
+    <div class="room-code" id="join-code-display">------</div>
+    <input id="join-name" placeholder="Tu nombre" maxlength="20" value="Jugador">
+    <button id="btn-join-confirm" class="green">🎮 Unirse</button>
+    <button id="btn-join-cancel" class="secondary">Cancelar</button>
+    <div id="join-msg" class="msg"></div>
+  </div>
+
+  <!-- LOBBY -->
+  <div id="screen-lobby" class="screen">
+    <div class="status">🔗 Comparte este enlace:</div>
+    <div class="share-row">
+      <input id="share-link" readonly>
+      <button id="btn-copy">📋</button>
+    </div>
+    <div class="room-code" id="lobby-code">------</div>
+    <div class="status" id="lobby-status">Esperando jugadores...</div>
+    <div id="lobby-players"></div>
+    <button id="btn-start" class="green" style="display:none;">▶️ Empezar Partida</button>
+    <button id="btn-lobby-leave" class="secondary">Salir</button>
+  </div>
+
+  <!-- GAME -->
+  <div id="screen-game" class="screen">
+    <div class="status" id="game-status">...</div>
+    <div class="dice" id="dice-display">🎲</div>
+    <div id="game-players"></div>
+    <button id="btn-roll">🎲 Tirar Dados</button>
+    <button id="btn-new-round" class="green" style="display:none;">🔄 Nueva Ronda</button>
+    <button id="btn-new-game" class="green" style="display:none;">🔄 Nueva Partida</button>
+    <button id="btn-game-leave" class="secondary">Salir</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import {
+  getDatabase, ref, set, get, update, onValue,
+  runTransaction, onDisconnect, remove
+} from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+
+/* ============================================================
+   ⚙️ CONFIGURA AQUÍ TU PROYECTO DE FIREBASE
+   Reemplaza estos valores con los de tu consola de Firebase.
+   ============================================================ */
+const firebaseConfig = {
+  apiKey: "TU_API_KEY",
+  authDomain: "TU_PROYECTO.firebaseapp.com",
+  databaseURL: "https://TU_PROYECTO-default-rtdb.firebaseio.com",
+  projectId: "TU_PROYECTO",
+  storageBucket: "TU_PROYECTO.appspot.com",
+  messagingSenderId: "000000000000",
+  appId: "1:000000000000:web:xxxxxxxxxxxxxxxx"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+/* ============ ESTADO LOCAL ============ */
+const S = {
+  roomCode: '', players: {}, state: {},
+  myId: '', myName: '', isLeaving: false, unsubscribe: null,
+};
+const TARGET_SCORE = 50;
+
+const $ = id => document.getElementById(id);
+const screens = ['home', 'join', 'lobby', 'game'];
+const show = name => screens.forEach(s => $('screen-' + s).classList.toggle('active', s === name));
+const genCode = () => {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let r = '';
+  for (let i = 0; i < 6; i++) r += c[Math.floor(Math.random() * c.length)];
+  return r;
+};
+const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
+const shareLink = () => location.href.split('?')[0] + '?room=' + S.roomCode;
+
+// ID de jugador persistente por pestaña/sesión
+let myId = sessionStorage.getItem('dice_player_id');
+if (!myId) {
+  myId = 'p_' + Math.random().toString(36).substring(2, 11);
+  sessionStorage.setItem('dice_player_id', myId);
+}
+S.myId = myId;
+
+/* ============ OPERACIONES DE SALA ============ */
+async function createRoom(name) {
+  const code = genCode();
+  S.roomCode = code;
+  S.myName = name;
+
+  await set(ref(db, `rooms/${code}`), {
+    state: { gameActive: false, roundActive: false, round: 0, resolvedRound: 0, resolvingRound: null },
+    players: {
+      [S.myId]: { name, score: 0, round: 0, hasRolled: false, lastRoll: null, dice: null }
+    },
+    createdAt: Date.now(),
+  });
+
+  onDisconnect(ref(db, `rooms/${code}/players/${S.myId}`)).remove();
+  listenToRoom();
+  show('lobby');
+}
+
+async function joinRoom(code, name) {
+  code = code.toUpperCase().trim();
+  const snap = await get(ref(db, `rooms/${code}`));
+  if (!snap.exists()) throw new Error('La sala no existe');
+
+  const data = snap.val();
+  if (data.state && data.state.roundActive) {
+    throw new Error('Ronda en curso, espera a que termine');
+  }
+  const count = Object.keys(data.players || {}).length;
+  if (count >= 8 && !(data.players && data.players[S.myId])) {
+    throw new Error('Sala llena (máximo 8 jugadores)');
+  }
+
+  S.roomCode = code;
+  S.myName = name;
+
+  await set(ref(db, `rooms/${code}/players/${S.myId}`), {
+    name, score: 0, round: 0, hasRolled: false, lastRoll: null, dice: null
+  });
+
+  onDisconnect(ref(db, `rooms/${code}/players/${S.myId}`)).remove();
+  listenToRoom();
+}
+
+function listenToRoom() {
+  if (S.unsubscribe) S.unsubscribe();
+
+  S.unsubscribe = onValue(ref(db, `rooms/${S.roomCode}`), snap => {
+    if (!snap.exists()) {
+      if (!S.isLeaving) {
+        cleanup();
+        $('home-msg').textContent = 'La sala fue cerrada';
+      }
+      return;
+    }
+    const data = snap.val();
+    S.players = data.players || {};
+    S.state = data.state || {};
+
+    // Si me sacaron de la sala (desconexión, etc.)
+    if (!S.players[S.myId] && !S.isLeaving) {
+      cleanup();
+      $('home-msg').textContent = 'Te desconectaste de la sala';
+      return;
+    }
+
+    render();
+    tryResolveIfNeeded();
+  });
+}
+
+/* ============ RENDERIZADO ============ */
+function render() {
+  if (!S.players[S.myId]) return;
+  if (S.state.gameActive) { show('game'); renderGame(); }
+  else { show('lobby'); renderLobby(); }
+}
+
+function renderLobby() {
+  const players = Object.entries(S.players);
+  const list = $('lobby-players');
+  list.innerHTML = '';
+  players.forEach(([id, p]) => {
+    const d = document.createElement('div');
+    d.className = 'player' + (id === S.myId ? ' me' : '');
+    d.innerHTML = `<span class="player-name">${esc(p.name)}</span>` +
+      (id === S.myId ? '<span class="badge">Tú</span>' : '');
+    list.appendChild(d);
+  });
+  $('lobby-code').textContent = S.roomCode;
+  $('share-link').value = shareLink();
+  $('lobby-status').textContent = players.length < 2
+    ? 'Esperando más jugadores (mínimo 2)...'
+    : `${players.length} jugadores en la sala`;
+  $('btn-start').style.display = players.length >= 2 ? 'block' : 'none';
+}
+
+function renderGame() {
+  const st = S.state;
+  const me = S.players[S.myId];
+  const sorted = Object.entries(S.players).sort((a, b) => (b[1].score || 0) - (a[1].score || 0));
+
+  const playersEl = $('game-players');
+  playersEl.innerHTML = '';
+  sorted.forEach(([id, p]) => {
+    const rolled = p.round === st.round && p.hasRolled;
+    const d = document.createElement('div');
+    d.className = 'player' + (id === S.myId ? ' me' : '');
+    d.innerHTML = `<span class="player-name">${esc(p.name)}${id === S.myId ? ' <span class="badge">Tú</span>' : ''} ${rolled ? '🎲' : ''}</span>
+      <span class="player-score">${p.score || 0}</span>`;
+    playersEl.appendChild(d);
+  });
+
+  const statusEl = $('game-status');
+  const diceEl = $('dice-display');
+  const rollBtn = $('btn-roll');
+  const newRoundBtn = $('btn-new-round');
+  const newGameBtn = $('btn-new-game');
+
+  // Ganador final
+  const winner = sorted.find(([, p]) => (p.score || 0) >= TARGET_SCORE);
+  if (winner) {
+    statusEl.textContent = `🏆 ¡${winner[1].name} ha ganado con ${winner[1].score} puntos!`;
+    diceEl.textContent = '🏆';
+    rollBtn.style.display = 'none';
+    newRoundBtn.style.display = 'none';
+    newGameBtn.style.display = 'block';
+    return;
+  }
+  newGameBtn.style.display = 'none';
+
+  // Ronda terminada
+  if (!st.roundActive) {
+    const rw = sorted[0];
+    statusEl.textContent = `🎉 Ronda ${st.round}: ${rw ? rw[1].name : '?'} ganó (+${rw ? rw[1].lastRoll || 0 : 0})`;
+    diceEl.textContent = '🎲';
+    rollBtn.style.display = 'none';
+    newRoundBtn.style.display = 'block';
+    return;
+  }
+
+  // Ronda activa
+  newRoundBtn.style.display = 'none';
+  rollBtn.style.display = 'block';
+
+  const myRolled = me.round === st.round && me.hasRolled;
+  const allRolled = Object.values(S.players).every(p => p.round === st.round && p.hasRolled);
+
+  if (allRolled) {
+    statusEl.textContent = '✅ Todos han tirado, calculando...';
+  } else if (myRolled) {
+    const remaining = Object.values(S.players).filter(p => !(p.round === st.round && p.hasRolled)).length;
+    statusEl.textContent = `⏳ Esperando a ${remaining} jugador(es)...`;
+  } else {
+    statusEl.textContent = `🎲 Ronda ${st.round} — ¡Tira los dados!`;
+  }
+
+  rollBtn.disabled = myRolled;
+  rollBtn.textContent = myRolled ? '✅ Ya tiraste' : '🎲 Tirar Dados';
+  diceEl.textContent = myRolled && me.dice ? me.dice : '🎲';
+}
+
+/* ============ ACCIONES DE JUEGO ============ */
+async function startGame() {
+  await runTransaction(ref(db, `rooms/${S.roomCode}/state`), state => {
+    if (!state || state.gameActive) return; // abort si ya está activo
+    return { ...state, gameActive: true, round: 1, roundActive: true, resolvedRound: 0 };
+  });
+}
+
+async function startNewRound() {
+  await runTransaction(ref(db, `rooms/${S.roomCode}/state`), state => {
+    if (!state || !state.gameActive || state.roundActive) return;
+    return { ...state, round: state.round + 1, roundActive: true };
+  });
+}
+
+async function startNewGame() {
+  const updates = {};
+  Object.keys(S.players).forEach(id => {
+    updates[`players/${id}/score`] = 0;
+    updates[`players/${id}/round`] = 0;
+    updates[`players/${id}/hasRolled`] = false;
+    updates[`players/${id}/lastRoll`] = null;
+    updates[`players/${id}/dice`] = null;
+  });
+  updates['state/round'] = 1;
+  updates['state/roundActive'] = true;
+  updates['state/resolvedRound'] = 0;
+  updates['state/resolvingRound'] = null;
+  await update(ref(db, `rooms/${S.roomCode}`), updates);
+}
+
+async function doRoll() {
+  const st = S.state;
+  if (!st.roundActive || !st.gameActive) return;
+  const me = S.players[S.myId];
+  if (!me || (me.round === st.round && me.hasRolled)) return;
+
+  const d1 = Math.floor(Math.random() * 6) + 1;
+  const d2 = Math.floor(Math.random() * 6) + 1;
+  const total = d1 + d2;
+
+  await update(ref(db, `rooms/${S.roomCode}/players/${S.myId}`), {
+    round: st.round, hasRolled: true, lastRoll: total,
+    dice: `🎲 ${d1} + ${d2} = ${total}`,
+  });
+}
+
+async function tryResolveIfNeeded() {
+  const st = S.state;
+  if (!st.gameActive || !st.roundActive) return;
+
+  const players = Object.values(S.players);
+  if (players.length === 0) return;
+  if (!players.every(p => p.round === st.round && p.hasRolled)) return;
+
+  // Reclamar la resolución atómicamente (solo un cliente gana)
+  const stateRef = ref(db, `rooms/${S.roomCode}/state`);
+  const result = await runTransaction(stateRef, state => {
+    if (!state || !state.roundActive) return;
+    if (state.resolvedRound === state.round) return;
+    if (state.resolvingRound === state.round) return;
+    return { ...state, resolvingRound: state.round };
+  });
+  if (!result.committed) return;
+
+  const currentRound = result.snapshot.val().round;
+
+  // Verificar con datos frescos (por si había latencia)
+  const playersSnap = await get(ref(db, `rooms/${S.roomCode}/players`));
+  const playersData = playersSnap.val() || {};
+  const allRolled = Object.values(playersData).every(p => p.round === currentRound && p.hasRolled);
+  if (!allRolled) {
+    await update(stateRef, { resolvingRound: null });
+    return;
+  }
+
+  // Aplicar puntuaciones de forma atómica
+  const updates = {};
+  Object.entries(playersData).forEach(([id, p]) => {
+    if (p.round === currentRound && p.lastRoll) {
+      updates[`players/${id}/score`] = (p.score || 0) + p.lastRoll;
+    }
+  });
+  updates['state/resolvedRound'] = currentRound;
+  updates['state/resolvingRound'] = null;
+  updates['state/roundActive'] = false;
+  await update(ref(db, `rooms/${S.roomCode}`), updates);
+}
+
+/* ============ SALIR ============ */
+async function leaveRoom() {
+  if (S.isLeaving) return;
+  S.isLeaving = true;
+  const code = S.roomCode;
+  const id = S.myId;
+
+  try {
+    if (code && id) {
+      await remove(ref(db, `rooms/${code}/players/${id}`));
+      const snap = await get(ref(db, `rooms/${code}/players`));
+      if (!snap.exists() || Object.keys(snap.val()).length === 0) {
+        await remove(ref(db, `rooms/${code}`));
+      }
+    }
+  } catch (e) { /* ignorar */ }
+  cleanup();
+}
+
+function cleanup() {
+  if (S.unsubscribe) { S.unsubscribe(); S.unsubscribe = null; }
+  S.roomCode = ''; S.players = {}; S.state = {}; S.isLeaving = false;
+  show('home');
+}
+
+/* ============ EVENTOS ============ */
+$('btn-create').addEventListener('click', async () => {
+  const name = ($('input-name').value || 'Anfitrión').trim().substring(0, 20) || 'Anfitrión';
+  try { await createRoom(name); }
+  catch (e) { $('home-msg').textContent = 'Error: ' + e.message; }
+});
+
+$('btn-join').addEventListener('click', async () => {
+  const name = ($('input-name').value || 'Jugador').trim().substring(0, 20) || 'Jugador';
+  const code = $('input-code').value.toUpperCase().trim();
+  if (code.length !== 6) { $('home-msg').textContent = 'Código inválido (6 caracteres)'; return; }
+  try { await joinRoom(code, name); }
+  catch (e) { $('home-msg').textContent = 'Error: ' + e.message; }
+});
+
+$('btn-join-confirm').addEventListener('click', async () => {
+  const name = ($('join-name').value || 'Jugador').trim().substring(0, 20) || 'Jugador';
+  try { await joinRoom(S.roomCode, name); }
+  catch (e) { $('join-msg').textContent = 'Error: ' + e.message; }
+});
+
+$('btn-join-cancel').addEventListener('click', () => {
+  location.href = location.href.split('?')[0];
+});
+
+$('btn-copy').addEventListener('click', () => {
+  const inp = $('share-link'); inp.select();
+  if (navigator.clipboard) navigator.clipboard.writeText(inp.value);
+  $('btn-copy').textContent = '✅';
+  setTimeout(() => $('btn-copy').textContent = '📋', 1500);
+});
+
+$('btn-start').addEventListener('click', startGame);
+$('btn-roll').addEventListener('click', doRoll);
+$('btn-new-round').addEventListener('click', startNewRound);
+$('btn-new-game').addEventListener('click', startNewGame);
+$('btn-lobby-leave').addEventListener('click', leaveRoom);
+$('btn-game-leave').addEventListener('click', leaveRoom);
+
+window.addEventListener('load', () => {
+  const params = new URLSearchParams(location.search);
+  const room = params.get('room');
+  if (room) {
+    S.roomCode = room.toUpperCase();
+    $('join-code-display').textContent = S.roomCode;
+    show('join');
+  }
+});
+</script>
+</body>
+</html>
